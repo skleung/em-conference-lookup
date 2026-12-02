@@ -381,31 +381,31 @@
   <!-- Summary cards -->
   <div class="cards">
     <div class="card">
-      <div class="card-label">Hours Attended</div>
-      <div class="card-value" id="card-attended"></div>
-      <div class="card-sub">total didactic</div>
+      <div class="card-label">Hours Missed</div>
+      <div class="card-value" id="card-missed"></div>
+      <div class="card-sub">conference hours</div>
     </div>
     <div class="card">
-      <div class="card-label">Required</div>
-      <div class="card-value" id="card-required"></div>
-      <div class="card-sub" id="card-required-sub"></div>
+      <div class="card-label">Allowance</div>
+      <div class="card-value" id="card-allowance"></div>
+      <div class="card-sub" id="card-allowance-sub"></div>
     </div>
     <div class="card">
-      <div class="card-label">Still Needed</div>
-      <div class="card-value" id="card-needed"></div>
-      <div class="card-sub" id="card-needed-sub"></div>
+      <div class="card-label">Left to Miss</div>
+      <div class="card-value" id="card-left"></div>
+      <div class="card-sub" id="card-left-sub"></div>
     </div>
     <div class="card">
-      <div class="card-label">Sessions Attended</div>
-      <div class="card-value" id="card-sessions"></div>
-      <div class="card-sub">of past sessions</div>
+      <div class="card-label">Feedback Forms</div>
+      <div class="card-value" id="card-feedback"></div>
+      <div class="card-sub" id="card-feedback-sub"></div>
     </div>
   </div>
 
   <!-- Sync / Async breakdown -->
   <div class="sync-async">
     <div class="sync-async-col">
-      <div class="sa-label">Sync Conference Hours</div>
+      <div class="sa-label">Conference Hours Attended</div>
       <div class="sa-primary" id="sa-conf-attended"></div>
       <div class="sa-secondary" id="sa-conf-remaining"></div>
     </div>
@@ -420,7 +420,7 @@
   <!-- Progress -->
   <div class="progress-wrap">
     <div class="progress-header">
-      <span class="progress-title">Progress toward requirement</span>
+      <span class="progress-title">Missed hours used of allowance</span>
       <span class="progress-pct" id="prog-pct"></span>
     </div>
     <div class="progress-track">
@@ -464,8 +464,8 @@
   <div id="leave-section">
     <button class="leave-toggle" id="leave-toggle">Adjust for parental / medical leave</button>
     <div class="leave-panel" id="leave-panel">
-      <h3>Custom Required Hours</h3>
-      <p>If you have an approved leave adjustment, enter your modified required hours below. This is saved in your browser only.</p>
+      <h3>Custom Missed-Hours Allowance</h3>
+      <p>If you have an approved leave adjustment, enter your modified allowable missed hours below. This is saved in your browser only.</p>
       <div class="leave-row">
         <input type="number" id="leave-input" step="0.5" min="0" />
         <button id="leave-save">Save</button>
@@ -484,7 +484,7 @@
   let currentSid = null;
 
   // ── Cookie helpers ──────────────────────────────────
-  function cookieKey(sid) { return `conf_denom_${sid}`; }
+  function cookieKey(sid) { return `conf_allow_${sid}`; }
 
   function getCustomRequired(sid) {
     const key = cookieKey(sid);
@@ -493,7 +493,7 @@
   }
 
   function setCustomRequired(sid, value) {
-    document.cookie = `${cookieKey(sid)}=${value}; expires=Wed, 01 Jul 2026 00:00:00 GMT; path=/`;
+    document.cookie = `${cookieKey(sid)}=${value}; expires=Thu, 01 Jul 2027 00:00:00 GMT; path=/`;
   }
 
   function clearCustomRequired(sid) {
@@ -583,31 +583,32 @@
     const futureMaxHours = future.reduce((sum, s) => sum + (s.maxHours || 0), 0);
     const futureCount = future.length;
 
-    // Required hours (custom override via cookie)
-    const defaultRequired = DATA.requiredHours[res.pgyLevel] || 0;
-    const customRequired = getCustomRequired(res.sid);
-    const required = customRequired !== null ? customRequired : defaultRequired;
+    // Allowable missed hours (custom override via cookie)
+    const defaultAllowance = (DATA.allowableMissedHours || {})[res.pgyLevel] || 0;
+    const customAllowance = getCustomRequired(res.sid);
+    const allowance = customAllowance !== null ? customAllowance : defaultAllowance;
 
     // Async
-    const maxAsync = DATA.maxAsyncHours || 18.5;
+    const maxAsync = DATA.maxAsyncHours || 18;
     const asyncRemaining = Math.max(0, maxAsync - res.asyncHours);
 
-    // Status
-    const attended = res.totalHours;
-    const needed = Math.max(0, required - attended);
-    const pct = Math.min(100, required > 0 ? (attended / required) * 100 : 100);
-    const canStillMeet = attended + futureMaxHours + asyncRemaining >= required;
+    // Missed hours vs. allowance
+    const missed = res.missedHours;
+    const left = allowance - missed;
+    const pctUsed = allowance > 0 ? (missed / allowance) * 100 : 100;
 
     let statusClass, statusText;
-    if (attended >= required) {
-      statusClass = 'badge-complete'; statusText = 'Complete ✓';
-    } else if (!canStillMeet) {
-      statusClass = 'badge-behind'; statusText = 'At Risk';
-    } else if (pct >= 80) {
-      statusClass = 'badge-on-track'; statusText = 'On Track';
+    if (missed > allowance) {
+      statusClass = 'badge-behind'; statusText = 'Over Limit';
+    } else if (pctUsed >= 75) {
+      statusClass = 'badge-at-risk'; statusText = 'Approaching Limit';
     } else {
-      statusClass = 'badge-at-risk'; statusText = 'Behind';
+      statusClass = 'badge-on-track'; statusText = 'Within Limit';
     }
+
+    // Feedback forms
+    const fbRequired = DATA.feedbackFormsRequired || 0;
+    const fbDone = res.feedbackForms || 0;
 
     // ── Resident header ──
     document.getElementById('res-pgy').textContent = res.pgyLevel;
@@ -616,25 +617,29 @@
     sb.textContent = statusText;
 
     // ── Cards ──
-    const neededEl = document.getElementById('card-needed');
-    document.getElementById('card-attended').textContent = `${attended} h`;
-    document.getElementById('card-required').textContent = `${required} h`;
-    document.getElementById('card-required-sub').textContent = customRequired !== null ? `${res.pgyLevel} (adjusted)` : res.pgyLevel;
-    neededEl.textContent = `${needed} h`;
-    neededEl.className = 'card-value ' + (needed === 0 ? 'green' : needed > futureMaxHours + asyncRemaining ? 'red' : '');
-    const neededSub = document.getElementById('card-needed-sub');
-    neededSub.textContent = needed === 0 ? 'Requirement met!' : futureMaxHours > 0 ? `${(futureMaxHours + asyncRemaining).toFixed(1)} h still possible` : 'No future sessions';
-    document.getElementById('card-sessions').textContent = `${pastAttendedSessions} / ${past.length}`;
+    const fmt = n => (Math.round(n * 100) / 100).toString();
+    document.getElementById('card-missed').textContent = `${fmt(missed)} h`;
+    document.getElementById('card-allowance').textContent = `${fmt(allowance)} h`;
+    document.getElementById('card-allowance-sub').textContent = customAllowance !== null ? `${res.pgyLevel} (adjusted)` : `${res.pgyLevel} max missed`;
+    const leftEl = document.getElementById('card-left');
+    leftEl.textContent = left >= 0 ? `${fmt(left)} h` : `−${fmt(-left)} h`;
+    leftEl.className = 'card-value ' + (left < 0 ? 'red' : pctUsed >= 75 ? '' : 'green');
+    document.getElementById('card-left-sub').textContent = left < 0 ? 'over the allowance' : `before hitting the limit`;
+    const fbEl = document.getElementById('card-feedback');
+    fbEl.textContent = fbRequired ? `${fbDone} / ${fbRequired}` : `${fbDone}`;
+    fbEl.className = 'card-value ' + (fbRequired && fbDone >= fbRequired ? 'green' : '');
+    document.getElementById('card-feedback-sub').textContent = !fbRequired ? 'submitted'
+      : fbDone >= fbRequired ? 'Requirement met!' : `${fbRequired - fbDone} more needed`;
 
-    // ── Sync / Async breakdown ──
-    document.getElementById('sa-conf-attended').textContent = `${res.conferenceHours} h attended`;
+    // ── Attended / Async breakdown ──
+    document.getElementById('sa-conf-attended').textContent = `${fmt(res.conferenceHours)} h attended`;
     const confRemEl = document.getElementById('sa-conf-remaining');
     if (futureCount > 0) {
-      confRemEl.innerHTML = `<span>${futureMaxHours.toFixed(1)} h available</span> across ${futureCount} upcoming session${futureCount !== 1 ? 's' : ''}`;
+      confRemEl.innerHTML = `<span>${futureMaxHours.toFixed(1)} h</span> across ${futureCount} upcoming session${futureCount !== 1 ? 's' : ''}`;
     } else {
       confRemEl.textContent = 'No upcoming sessions';
     }
-    document.getElementById('sa-async-attended').textContent = `${res.asyncHours} h accumulated`;
+    document.getElementById('sa-async-attended').textContent = `${fmt(res.asyncHours)} h accumulated`;
     const asyncRemEl = document.getElementById('sa-async-remaining');
     if (asyncRemaining > 0) {
       asyncRemEl.innerHTML = `<span>${asyncRemaining.toFixed(1)} h remaining</span> eligible (max ${maxAsync})`;
@@ -642,22 +647,23 @@
       asyncRemEl.textContent = `Maximum reached (${maxAsync} h)`;
     }
 
-    // ── Progress ──
+    // ── Allowance bar ──
     const barEl = document.getElementById('prog-bar');
-    const barColor = attended >= required ? 'var(--green-bar)' : pct >= 80 ? 'var(--yellow-bar)' : 'var(--red-bar)';
-    barEl.style.width = `${pct.toFixed(1)}%`;
+    const barColor = missed > allowance ? 'var(--red-bar)' : pctUsed >= 75 ? 'var(--yellow-bar)' : 'var(--green-bar)';
+    barEl.style.width = `${Math.min(100, pctUsed).toFixed(1)}%`;
     barEl.style.background = barColor;
-    document.getElementById('prog-pct').textContent = `${pct.toFixed(1)}%`;
+    document.getElementById('prog-pct').textContent = `${pctUsed.toFixed(0)}% used`;
     const noteEl = document.getElementById('prog-note');
-    if (needed === 0) {
-      noteEl.textContent = `Requirement complete. ${(attended - required).toFixed(1)} h over the minimum.`;
+    if (missed > allowance) {
+      noteEl.textContent = `${fmt(missed)} h missed is ${fmt(-left)} h over the ${fmt(allowance)} h ${res.pgyLevel} allowance.`;
     } else {
-      noteEl.textContent = `${needed.toFixed(1)} h still needed. ${futureMaxHours.toFixed(1)} h available from ${futureCount} remaining conference${futureCount !== 1 ? 's' : ''} + ${asyncRemaining.toFixed(1)} h async eligible.`;
+      noteEl.textContent = `${fmt(missed)} of ${fmt(allowance)} h allowance used. You can miss ${fmt(left)} more hour${left === 1 ? '' : 's'} this year` +
+        (futureCount > 0 ? ` (${futureMaxHours.toFixed(1)} h of conference still scheduled).` : '.');
     }
     const adjEl = document.getElementById('prog-adjusted');
-    if (customRequired !== null) {
+    if (customAllowance !== null) {
       adjEl.style.display = 'block';
-      adjEl.textContent = `Using adjusted requirement of ${customRequired} h (default for ${res.pgyLevel}: ${defaultRequired} h).`;
+      adjEl.textContent = `Using adjusted allowance of ${customAllowance} h (default for ${res.pgyLevel}: ${defaultAllowance} h).`;
     } else {
       adjEl.style.display = 'none';
     }
@@ -719,12 +725,12 @@
 
     // ── Leave adjustment ──
     const leaveInput = document.getElementById('leave-input');
-    leaveInput.value = customRequired !== null ? customRequired : defaultRequired;
+    leaveInput.value = customAllowance !== null ? customAllowance : defaultAllowance;
     document.getElementById('leave-panel').style.display = 'none';
 
     document.getElementById('page-footer').innerHTML =
       `Data last updated: ${DATA.lastUpdated} · ${DATA.academicYear} · ${DATA.residents.length} residents` +
-      ` · <a href="https://app.smartsheet.com/b/publish?EQBCT=1c8b6e2ebff7412699dcc511609ecc0b" target="_blank" rel="noopener">Source spreadsheet</a>` +
+      ` · <a href="${DATA.sourceUrl || 'https://app.smartsheet.com/b/publish?EQBCT=2ebeec4a42dc4e0486ac8b079cb6709c'}" target="_blank" rel="noopener">Source spreadsheet</a>` +
       ` · <a href="https://drive.google.com/file/d/1yLMBg8WMRiSyQFf9pqSixRtd7GHOzw2Q/view" target="_blank" rel="noopener">Attendance policy</a>`;
 
     window.scrollTo(0, 0);
@@ -748,7 +754,7 @@
     clearCustomRequired(currentSid);
     const res = DATA.residents.find(r => r.sid === currentSid);
     if (res) {
-      document.getElementById('leave-input').value = DATA.requiredHours[res.pgyLevel] || 0;
+      document.getElementById('leave-input').value = (DATA.allowableMissedHours || {})[res.pgyLevel] || 0;
       showDashboard(res);
     }
   });

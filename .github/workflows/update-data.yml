@@ -9,6 +9,9 @@ on:
   schedule:
     - cron: '0 6 * * 3'   # Wednesdays at 6am UTC
   workflow_dispatch:        # manual trigger from GitHub Actions UI
+  push:                     # TEMP: one-off live run on the PR branch — remove before merge
+    branches: [ay26-27-sheet]
+    paths: ['scripts/**']
 
 jobs:
   update:

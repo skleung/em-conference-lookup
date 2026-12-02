@@ -14,7 +14,6 @@ ROOT = Path(__file__).parent.parent
 DATA_PATH = ROOT / "data" / "attendance.json"
 
 REQUIRED_PGY = {"PGY1", "PGY2", "PGY3", "PGY4"}
-EXPECTED_REQUIRED_HOURS = {"PGY1": 190, "PGY2": 155, "PGY3": 185, "PGY4": 195}
 MIN_RESIDENTS = 10
 MIN_SESSIONS = 40
 VALID_SESSION_TYPES = (int, float, str)
@@ -44,26 +43,33 @@ def validate():
     ok("attendance.json exists and is valid JSON")
 
     # ── Top-level keys ──
-    required_keys = {"lastUpdated", "academicYear", "sessions", "residents", "requiredHours", "maxAsyncHours"}
+    required_keys = {"lastUpdated", "academicYear", "sessions", "residents",
+                     "allowableMissedHours", "maxAsyncHours", "feedbackFormsRequired"}
     missing = required_keys - set(data.keys())
     if missing:
         fail(f"Missing top-level keys: {missing}")
     else:
-        ok(f"All required top-level keys present")
+        ok("All required top-level keys present")
 
-    # ── requiredHours ──
-    rh = data.get("requiredHours", {})
-    for pgy, expected in EXPECTED_REQUIRED_HOURS.items():
-        if rh.get(pgy) != expected:
-            fail(f"requiredHours[{pgy}] = {rh.get(pgy)!r}, expected {expected}")
-    if not errors:
-        ok(f"Required hours by PGY correct: {rh}")
-
-    # ── maxAsyncHours ──
-    if data.get("maxAsyncHours") != 18.5:
-        warn(f"maxAsyncHours = {data.get('maxAsyncHours')!r}, expected 18.5")
+    # ── allowableMissedHours ──
+    am = data.get("allowableMissedHours", {})
+    bad_am = [p for p in REQUIRED_PGY if not isinstance(am.get(p), (int, float)) or am.get(p) <= 0]
+    if bad_am:
+        fail(f"allowableMissedHours missing/invalid for {sorted(bad_am)}: {am}")
     else:
-        ok("maxAsyncHours = 18.5")
+        ok(f"Allowable missed hours by PGY: {am}")
+
+    # ── maxAsyncHours / feedbackFormsRequired ──
+    ma = data.get("maxAsyncHours")
+    if not isinstance(ma, (int, float)) or ma <= 0:
+        fail(f"maxAsyncHours invalid: {ma!r}")
+    else:
+        ok(f"maxAsyncHours = {ma}")
+    fr = data.get("feedbackFormsRequired")
+    if not isinstance(fr, int) or fr <= 0:
+        warn(f"feedbackFormsRequired invalid: {fr!r}")
+    else:
+        ok(f"feedbackFormsRequired = {fr}")
 
     # ── Sessions ──
     sessions = data.get("sessions", [])
@@ -99,7 +105,7 @@ def validate():
         ok(f"{len(residents)} residents found")
 
     # ── Resident schema ──
-    res_keys = {"sid", "pgyLevel", "totalHours", "conferenceHours", "asyncHours", "sessions"}
+    res_keys = {"sid", "pgyLevel", "missedHours", "conferenceHours", "asyncHours", "feedbackForms", "sessions"}
     bad_res = [r.get("sid", f"idx={i}") for i, r in enumerate(residents) if not res_keys.issubset(r.keys())]
     if bad_res:
         fail(f"Residents missing required keys: {bad_res[:5]}")
@@ -152,15 +158,13 @@ def validate():
         ok("All session values are valid types (number or string)")
 
     # ── Hours sanity check ──
-    for r in residents:
-        total = r.get("totalHours", 0)
-        conf = r.get("conferenceHours", 0)
-        asyn = r.get("asyncHours", 0)
-        if total < 0 or conf < 0 or asyn < 0:
-            fail(f"{r['sid']}: negative hours (total={total}, conf={conf}, async={asyn})")
-        if conf > total + 1:  # +1 for float rounding
-            warn(f"{r['sid']}: conferenceHours ({conf}) > totalHours ({total})")
-    ok("Hours sanity checks passed")
+    bad_hours = [r["sid"] for r in residents
+                 if min(r.get("missedHours", 0), r.get("conferenceHours", 0),
+                        r.get("asyncHours", 0), r.get("feedbackForms", 0)) < 0]
+    if bad_hours:
+        fail(f"Negative hours/counts for: {bad_hours[:5]}")
+    else:
+        ok("Hours sanity checks passed")
 
     # ── lastUpdated is a parseable date ──
     lu = data.get("lastUpdated", "")
