@@ -253,7 +253,7 @@
     .future-row td:first-child { font-style: normal; color: var(--text); }
 
     /* ── Leave adjustment ─────────────────────────────── */
-    #leave-section { margin-top: 10px; }
+    #leave-section { margin: 4px 0 20px; }
     .leave-toggle {
       background: none;
       border: none;
@@ -286,6 +286,14 @@
       outline: none;
     }
     .leave-row input:focus { border-color: var(--primary); }
+    .leave-row input[type=date] { width: 160px; }
+    .leave-row label { font-size: .78rem; color: var(--muted); }
+    .leave-divider { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+    .leave-preview { font-size: .8rem; margin-top: 8px; color: var(--text); }
+    .leave-toggle.prominent {
+      color: var(--primary); font-size: .85rem; font-weight: 600; text-decoration: none;
+      margin: 0 0 8px; padding: 0;
+    }
     .leave-row button {
       padding: 8px 16px;
       background: var(--primary);
@@ -430,6 +438,32 @@
     <p class="adjusted-note" id="prog-adjusted" style="display:none"></p>
   </div>
 
+  <!-- Leave adjustment -->
+  <div id="leave-section">
+    <button class="leave-toggle prominent" id="leave-toggle">On parental / medical leave? Adjust your allowance &rsaquo;</button>
+    <div class="leave-panel" id="leave-panel">
+      <h3>Leave dates</h3>
+      <p>Conference hours scheduled during your leave are excused and added to your missed-hours allowance.</p>
+      <div class="leave-row">
+        <label for="leave-start">From</label>
+        <input type="date" id="leave-start" />
+        <label for="leave-end">to</label>
+        <input type="date" id="leave-end" />
+        <button id="leave-dates-save">Apply</button>
+      </div>
+      <p class="leave-preview" id="leave-preview"></p>
+      <hr class="leave-divider" />
+      <h3>Or set a custom allowance</h3>
+      <p>If the program gave you a specific adjusted allowance, enter it here instead.</p>
+      <div class="leave-row">
+        <input type="number" id="leave-input" step="0.5" min="0" />
+        <button id="leave-save">Save</button>
+      </div>
+      <p style="margin-top:12px"><button class="leave-reset" id="leave-reset">Clear all leave adjustments</button></p>
+      <p class="leave-note">Saved in this browser only. Clears when you clear cookies.</p>
+    </div>
+  </div>
+
   <!-- Past sessions -->
   <p class="section-title">Past Conferences</p>
   <div class="sessions-table">
@@ -460,21 +494,6 @@
     </table>
   </div>
 
-  <!-- Leave adjustment (subtle) -->
-  <div id="leave-section">
-    <button class="leave-toggle" id="leave-toggle">Adjust for parental / medical leave</button>
-    <div class="leave-panel" id="leave-panel">
-      <h3>Custom Missed-Hours Allowance</h3>
-      <p>If you have an approved leave adjustment, enter your modified allowable missed hours below. This is saved in your browser only.</p>
-      <div class="leave-row">
-        <input type="number" id="leave-input" step="0.5" min="0" />
-        <button id="leave-save">Save</button>
-        <button class="leave-reset" id="leave-reset">Reset to default</button>
-      </div>
-      <p class="leave-note">Saved in this browser only. Clears when you clear cookies.</p>
-    </div>
-  </div>
-
   <div class="page-footer" id="page-footer"></div>
 </section>
 
@@ -498,6 +517,30 @@
 
   function clearCustomRequired(sid) {
     document.cookie = `${cookieKey(sid)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+  }
+
+  function leaveKey(sid) { return `conf_leave_${sid}`; }
+
+  function getLeave(sid) {
+    const key = leaveKey(sid);
+    const found = document.cookie.split('; ').find(r => r.startsWith(key + '='));
+    if (!found) return null;
+    const [start, end] = decodeURIComponent(found.split('=')[1]).split('|');
+    return start && end ? { start, end } : null;
+  }
+
+  function setLeave(sid, start, end) {
+    document.cookie = `${leaveKey(sid)}=${encodeURIComponent(start + '|' + end)}; expires=Thu, 01 Jul 2027 00:00:00 GMT; path=/`;
+  }
+
+  function clearLeave(sid) {
+    document.cookie = `${leaveKey(sid)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+  }
+
+  // Conference hours scheduled between two ISO dates (inclusive)
+  function leaveHoursBetween(start, end) {
+    const hit = DATA.sessions.filter(s => s.date >= start && s.date <= end);
+    return { hours: hit.reduce((t, s) => t + (s.maxHours || 0), 0), count: hit.length };
   }
 
   // ── Data loading ────────────────────────────────────
@@ -586,7 +629,10 @@
     // Allowable missed hours (custom override via cookie)
     const defaultAllowance = (DATA.allowableMissedHours || {})[res.pgyLevel] || 0;
     const customAllowance = getCustomRequired(res.sid);
-    const allowance = customAllowance !== null ? customAllowance : defaultAllowance;
+    const leave = getLeave(res.sid);
+    const leaveInfo = leave ? leaveHoursBetween(leave.start, leave.end) : { hours: 0, count: 0 };
+    const baseAllowance = customAllowance !== null ? customAllowance : defaultAllowance;
+    const allowance = baseAllowance + leaveInfo.hours;
 
     // Async
     const maxAsync = DATA.maxAsyncHours || 18;
@@ -620,7 +666,9 @@
     const fmt = n => (Math.round(n * 100) / 100).toString();
     document.getElementById('card-missed').textContent = `${fmt(missed)} h`;
     document.getElementById('card-allowance').textContent = `${fmt(allowance)} h`;
-    document.getElementById('card-allowance-sub').textContent = customAllowance !== null ? `${res.pgyLevel} (adjusted)` : `${res.pgyLevel} max missed`;
+    document.getElementById('card-allowance-sub').textContent =
+      customAllowance !== null ? `${res.pgyLevel} (custom)${leaveInfo.hours ? ` + ${fmt(leaveInfo.hours)} h leave` : ''}`
+      : leaveInfo.hours ? `${res.pgyLevel} + ${fmt(leaveInfo.hours)} h leave` : `${res.pgyLevel} max missed`;
     const leftEl = document.getElementById('card-left');
     leftEl.textContent = left >= 0 ? `${fmt(left)} h` : `−${fmt(-left)} h`;
     leftEl.className = 'card-value ' + (left < 0 ? 'red' : pctUsed >= 75 ? '' : 'green');
@@ -661,9 +709,12 @@
         (futureCount > 0 ? ` (${futureMaxHours.toFixed(1)} h of conference still scheduled).` : '.');
     }
     const adjEl = document.getElementById('prog-adjusted');
-    if (customAllowance !== null) {
+    if (customAllowance !== null || leave) {
+      const parts = [];
+      if (customAllowance !== null) parts.push(`custom allowance of ${customAllowance} h`);
+      if (leave) parts.push(`${fmt(leaveInfo.hours)} h excused for leave ${fmtDate(leave.start)} – ${fmtDate(leave.end)} (${leaveInfo.count} conference${leaveInfo.count === 1 ? '' : 's'})`);
       adjEl.style.display = 'block';
-      adjEl.textContent = `Using adjusted allowance of ${customAllowance} h (default for ${res.pgyLevel}: ${defaultAllowance} h).`;
+      adjEl.textContent = `Adjusted: ${parts.join(' + ')}. Default for ${res.pgyLevel}: ${defaultAllowance} h.`;
     } else {
       adjEl.style.display = 'none';
     }
@@ -685,6 +736,8 @@
         attendanceHtml = `<span class="status-dot"><span class="dot dot-green"></span>${val} h</span>`;
       } else if (isPending) {
         attendanceHtml = `<span class="status-dot"><span class="dot dot-blue"></span>Pending</span>`;
+      } else if ((val === 0 || val === 0.0) && leave && s.date >= leave.start && s.date <= leave.end) {
+        attendanceHtml = `<span class="status-dot"><span class="dot dot-yellow"></span>Leave (excused)</span>`;
       } else if (val === 0 || val === 0.0) {
         attendanceHtml = `<span class="status-dot"><span class="dot dot-red"></span>Missed</span>`;
       } else {
@@ -726,6 +779,9 @@
     // ── Leave adjustment ──
     const leaveInput = document.getElementById('leave-input');
     leaveInput.value = customAllowance !== null ? customAllowance : defaultAllowance;
+    document.getElementById('leave-start').value = leave ? leave.start : '';
+    document.getElementById('leave-end').value = leave ? leave.end : '';
+    updateLeavePreview();
     document.getElementById('leave-panel').style.display = 'none';
 
     document.getElementById('page-footer').innerHTML =
@@ -742,21 +798,47 @@
     panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
   });
 
+  function rerender() {
+    const res = DATA.residents.find(r => r.sid === currentSid);
+    if (res) {
+      showDashboard(res);
+      document.getElementById('leave-panel').style.display = 'block';
+    }
+  }
+
+  function updateLeavePreview() {
+    const start = document.getElementById('leave-start').value;
+    const end = document.getElementById('leave-end').value;
+    const el = document.getElementById('leave-preview');
+    if (!start || !end) { el.textContent = ''; return; }
+    if (end < start) { el.textContent = 'End date is before start date.'; return; }
+    const { hours, count } = leaveHoursBetween(start, end);
+    el.textContent = count
+      ? `${count} conference${count === 1 ? '' : 's'} in that window → ${hours} h excused.`
+      : 'No conferences scheduled in that window.';
+  }
+  document.getElementById('leave-start').addEventListener('change', updateLeavePreview);
+  document.getElementById('leave-end').addEventListener('change', updateLeavePreview);
+
+  document.getElementById('leave-dates-save').addEventListener('click', () => {
+    const start = document.getElementById('leave-start').value;
+    const end = document.getElementById('leave-end').value;
+    if (!start || !end || end < start) return;
+    setLeave(currentSid, start, end);
+    rerender();
+  });
+
   document.getElementById('leave-save').addEventListener('click', () => {
     const val = parseFloat(document.getElementById('leave-input').value);
     if (isNaN(val) || val < 0) return;
     setCustomRequired(currentSid, val);
-    const res = DATA.residents.find(r => r.sid === currentSid);
-    if (res) showDashboard(res);
+    rerender();
   });
 
   document.getElementById('leave-reset').addEventListener('click', () => {
     clearCustomRequired(currentSid);
-    const res = DATA.residents.find(r => r.sid === currentSid);
-    if (res) {
-      document.getElementById('leave-input').value = (DATA.allowableMissedHours || {})[res.pgyLevel] || 0;
-      showDashboard(res);
-    }
+    clearLeave(currentSid);
+    rerender();
   });
 
   // ── Init ─────────────────────────────────────────────
