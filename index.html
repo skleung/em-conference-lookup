@@ -286,6 +286,13 @@
       outline: none;
     }
     .leave-row input:focus { border-color: var(--primary); }
+    .pct-row { margin-top: 12px; }
+    .pct-row:first-of-type { margin-top: 4px; }
+    .pct-head { display: flex; justify-content: space-between; font-size: .82rem; margin-bottom: 4px; }
+    .pct-head b { font-weight: 600; }
+    .pct-sub { font-size: .72rem; color: var(--muted); margin-top: 3px; }
+    .pct-track { height: 8px; background: var(--border); border-radius: 99px; overflow: hidden; }
+    .pct-bar { height: 100%; background: var(--primary); border-radius: 99px; }
     .leave-toggle.prominent {
       color: var(--primary); font-size: .85rem; font-weight: 600; text-decoration: none;
       margin: 0 0 8px; padding: 0;
@@ -432,6 +439,16 @@
     </div>
     <p class="progress-note" id="prog-note"></p>
     <p class="adjusted-note" id="prog-adjusted" style="display:none"></p>
+  </div>
+
+  <!-- Attendance percentages -->
+  <div class="progress-wrap" id="pct-section">
+    <div class="progress-header">
+      <span class="progress-title">Attendance to date</span>
+      <span class="progress-pct" id="pct-asof"></span>
+    </div>
+    <div id="pct-rows"></div>
+    <p class="progress-note" id="pct-note"></p>
   </div>
 
   <!-- Leave adjustment -->
@@ -672,6 +689,30 @@
       adjEl.textContent = `Using approved accommodation of ${customAllowance} h (default for ${res.pgyLevel}: ${defaultAllowance} h).`;
     } else {
       adjEl.style.display = 'none';
+    }
+
+    // ── Attendance percentages ──
+    const offeredToDate = DATA.conferenceHoursOffered || 0;
+    const confAttended = Math.max(0, offeredToDate - res.missedHours);
+    const credited = confAttended + asyncCredit;
+    const pctRows = [
+      { label: 'Conference only', num: confAttended, den: offeredToDate,
+        sub: `${fmt(confAttended)} of ${fmt(offeredToDate)} h of conference attended` },
+      { label: 'Conference + async (out of all possible async)', num: credited, den: offeredToDate + maxAsync,
+        sub: `(${fmt(confAttended)} + ${fmt(asyncCredit)}) ÷ (${fmt(offeredToDate)} + ${fmt(maxAsync)} possible async)` },
+    ];
+    document.getElementById('pct-rows').innerHTML = pctRows.map(r => {
+      const pct = r.den > 0 ? (r.num / r.den) * 100 : 0;
+      return `<div class="pct-row"><div class="pct-head"><span>${r.label}</span><b>${pct.toFixed(1)}%</b></div>
+        <div class="pct-track"><div class="pct-bar" style="width:${Math.min(100, pct).toFixed(1)}%"></div></div>
+        <div class="pct-sub">${r.sub}</div></div>`;
+    }).join('');
+    document.getElementById('pct-asof').textContent = DATA.lastUpdated ? `through ${fmtDate(DATA.lastUpdated)}` : '';
+    const yearTotal = DATA.totalPossibleHours || DATA.sessions.reduce((t, s) => t + (s.maxHours || 0), 0);
+    if (yearTotal && allowance) {
+      const floorPct = ((yearTotal - allowance) / yearTotal) * 100;
+      document.getElementById('pct-note').textContent =
+        `For reference: missing your full ${fmt(allowance)} h allowance out of ${fmt(yearTotal)} h of conference this year works out to ${floorPct.toFixed(1)}% conference attendance, before async credit.`;
     }
 
     // ── Past sessions table ──
