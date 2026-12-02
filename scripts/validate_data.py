@@ -16,7 +16,7 @@ DATA_PATH = ROOT / "data" / "attendance.json"
 REQUIRED_PGY = {"PGY1", "PGY2", "PGY3", "PGY4"}
 MIN_RESIDENTS = 10
 MIN_SESSIONS = 40
-VALID_SESSION_TYPES = (int, float, str)
+VALID_SESSION_TYPES = (int, float, str, type(None))
 
 errors = []
 warnings = []
@@ -165,6 +165,17 @@ def validate():
         fail(f"Negative hours/counts for: {bad_hours[:5]}")
     else:
         ok("Hours sanity checks passed")
+
+    # ── Per-session missed hours add up to the missed total ──
+    mismatched = []
+    for r in residents:
+        total = sum(v for v in r.get("sessions", []) if isinstance(v, (int, float)))
+        if abs(total - r.get("missedHours", 0)) > 0.01:
+            mismatched.append((r["sid"], round(total, 2), r.get("missedHours")))
+    if mismatched:
+        warn(f"{len(mismatched)} residents' session cells don't sum to missedHours: {mismatched[:5]}")
+    else:
+        ok("Per-session missed hours sum to each resident's missed total")
 
     # ── lastUpdated is a parseable date ──
     lu = data.get("lastUpdated", "")

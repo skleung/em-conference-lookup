@@ -10,6 +10,9 @@ Sheet layout (AY26-27):
   Fixed columns: Primary | SID | CONFERENCE HOURS MISSED | CONFERENCE HOURS TO DATE
                  | ASYN. HOURS | # OF FEEDBACK FORM SUBMITTED
   Then one column per conference, titled like "7/15/26 JC" or "8/19/26* RETREAT".
+  Each conference cell holds the hours the resident MISSED at that session
+  (0 = fully attended, blank = not entered yet); they sum to CONFERENCE HOURS MISSED.
+  CONFERENCE HOURS TO DATE = hours offered so far − hours missed + async hours.
 
   Special rows:
     - "Last Updated:" in SID      → summary row: Primary = total possible hours,
@@ -94,14 +97,15 @@ def parse_session_tag(raw: str) -> str:
 
 
 def normalize_session_value(v):
-    """Numeric hours as float; leave labels (Vacation, LOA, …) as strings; blank → 0."""
+    """Hours MISSED at that session as float (0 = fully attended); labels (Vacation, LOA, …)
+    stay strings; blank → None (not entered yet)."""
     if v is None:
-        return 0.0
+        return None
     if isinstance(v, (int, float)):
         return float(v)
     s = as_str(v)
     if s == "":
-        return 0.0
+        return None
     try:
         return float(s)
     except ValueError:
@@ -224,6 +228,7 @@ def build_dataset(headers: list, rows: list, pgy_map: Optional[dict] = None) -> 
         "conferenceHoursOffered": conf_offered,
         "allowableMissedHours": allowable,
         "feedbackFormsRequired": feedback_required,
+        "sessionValues": "missedHours",
         "sessions": [{k: v for k, v in s.items() if k != "ci"} for s in session_cols],
         "residents": residents,
     }

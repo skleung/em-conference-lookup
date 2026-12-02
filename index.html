@@ -385,9 +385,9 @@
   <!-- Summary cards -->
   <div class="cards">
     <div class="card">
-      <div class="card-label">Hours Missed</div>
+      <div class="card-label">Net Hours Missed</div>
       <div class="card-value" id="card-missed"></div>
-      <div class="card-sub">conference hours</div>
+      <div class="card-sub" id="card-missed-sub"></div>
     </div>
     <div class="card">
       <div class="card-label">Allowance</div>
@@ -409,7 +409,7 @@
   <!-- Sync / Async breakdown -->
   <div class="sync-async">
     <div class="sync-async-col">
-      <div class="sa-label">Conference Hours Attended</div>
+      <div class="sa-label">Credited Hours to Date</div>
       <div class="sa-primary" id="sa-conf-attended"></div>
       <div class="sa-secondary" id="sa-conf-remaining"></div>
     </div>
@@ -579,11 +579,8 @@
 
     // Per-session values for this resident
     function sessVal(idx) { return res.sessions[idx]; }
-    function isAttended(v) { return typeof v === 'number' && v > 0; }
-    function isPresent(v) { return typeof v === 'number'; } // 0 = explicit miss
 
     // Hours / sessions counts
-    const pastAttendedSessions = past.filter(s => isAttended(sessVal(s.idx))).length;
     const futureMaxHours = future.reduce((sum, s) => sum + (s.maxHours || 0), 0);
     const futureCount = future.length;
 
@@ -597,7 +594,8 @@
     const asyncRemaining = Math.max(0, maxAsync - res.asyncHours);
 
     // Missed hours vs. allowance
-    const missed = res.missedHours;
+    const asyncCredit = Math.min(res.asyncHours, maxAsync);
+    const missed = Math.max(0, res.missedHours - asyncCredit);   // net of async, per policy
     const left = allowance - missed;
     const pctUsed = allowance > 0 ? (missed / allowance) * 100 : 100;
 
@@ -623,6 +621,8 @@
     // ── Cards ──
     const fmt = n => (Math.round(n * 100) / 100).toString();
     document.getElementById('card-missed').textContent = `${fmt(missed)} h`;
+    document.getElementById('card-missed-sub').textContent = asyncCredit > 0
+      ? `${fmt(res.missedHours)} h missed − ${fmt(asyncCredit)} h async` : 'conference hours';
     document.getElementById('card-allowance').textContent = `${fmt(allowance)} h`;
     document.getElementById('card-allowance-sub').textContent =
       customAllowance !== null ? `${res.pgyLevel} (accommodation)` : `${res.pgyLevel} max missed`;
@@ -637,13 +637,14 @@
       : fbDone >= fbRequired ? 'Requirement met!' : `${fbRequired - fbDone} more needed`;
 
     // ── Attended / Async breakdown ──
-    document.getElementById('sa-conf-attended').textContent = `${fmt(res.conferenceHours)} h attended`;
+    document.getElementById('sa-conf-attended').textContent = `${fmt(res.conferenceHours)} h credited`;
     const confRemEl = document.getElementById('sa-conf-remaining');
-    if (futureCount > 0) {
-      confRemEl.innerHTML = `<span>${futureMaxHours.toFixed(1)} h</span> across ${futureCount} upcoming session${futureCount !== 1 ? 's' : ''}`;
-    } else {
-      confRemEl.textContent = 'No upcoming sessions';
+    const offered = DATA.conferenceHoursOffered;
+    let confSub = offered ? `of ${fmt(offered)} h offered so far (includes async)` : 'includes async';
+    if (res.pgyLevel === 'PGY4') {
+      confSub += ` · ABEM exam clearance needs 194 h`;
     }
+    confRemEl.textContent = confSub;
     document.getElementById('sa-async-attended').textContent = `${fmt(res.asyncHours)} h accumulated`;
     const asyncRemEl = document.getElementById('sa-async-remaining');
     if (asyncRemaining > 0) {
@@ -662,7 +663,7 @@
     if (missed > allowance) {
       noteEl.textContent = `${fmt(missed)} h missed is ${fmt(-left)} h over the ${fmt(allowance)} h ${res.pgyLevel} allowance.`;
     } else {
-      noteEl.textContent = `${fmt(missed)} of ${fmt(allowance)} h allowance used. You can miss ${fmt(left)} more hour${left === 1 ? '' : 's'} this year` +
+      noteEl.textContent = `${fmt(missed)} of ${fmt(allowance)} h allowance used (net of async). You can miss ${fmt(left)} more hour${left === 1 ? '' : 's'} this year` +
         (futureCount > 0 ? ` (${futureMaxHours.toFixed(1)} h of conference still scheduled).` : '.');
     }
     const adjEl = document.getElementById('prog-adjusted');
@@ -684,17 +685,19 @@
     pastTbody.innerHTML = '';
     [...past].reverse().forEach(s => {
       const val = sessVal(s.idx);
-      const isPending = s.date > lastUpdatedStr && (val === 0 || val === 0.0);
+      // Cells hold hours MISSED (0 = fully attended, null = not entered yet)
+      const max = s.maxHours || 0;
       let attendanceHtml;
-      if (isAttended(val)) {
-        attendanceHtml = `<span class="status-dot"><span class="dot dot-green"></span>${val} h</span>`;
-      } else if (isPending) {
+      if (val === null || val === undefined || s.date > lastUpdatedStr) {
         attendanceHtml = `<span class="status-dot"><span class="dot dot-blue"></span>Pending</span>`;
-      } else if (val === 0 || val === 0.0) {
-        attendanceHtml = `<span class="status-dot"><span class="dot dot-red"></span>Missed</span>`;
-      } else {
-        // String label: Vacation, LOA, A. Elective
+      } else if (typeof val === 'string') {
         attendanceHtml = `<span class="status-dot"><span class="dot dot-yellow"></span>${val}</span>`;
+      } else if (val === 0) {
+        attendanceHtml = `<span class="status-dot"><span class="dot dot-green"></span>Attended ${fmt(max)} h</span>`;
+      } else if (max && val >= max) {
+        attendanceHtml = `<span class="status-dot"><span class="dot dot-red"></span>Missed ${fmt(val)} h</span>`;
+      } else {
+        attendanceHtml = `<span class="status-dot"><span class="dot dot-yellow"></span>Attended ${fmt(max - val)} h · missed ${fmt(val)} h</span>`;
       }
       const tr = document.createElement('tr');
       tr.innerHTML = `<td></td><td></td><td>${attendanceHtml}</td>`;
@@ -736,7 +739,7 @@
     document.getElementById('page-footer').innerHTML =
       `Data last updated: ${DATA.lastUpdated} · ${DATA.academicYear} · ${DATA.residents.length} residents` +
       ` · <a href="${DATA.sourceUrl || 'https://app.smartsheet.com/b/publish?EQBCT=2ebeec4a42dc4e0486ac8b079cb6709c'}" target="_blank" rel="noopener">Source spreadsheet</a>` +
-      ` · <a href="https://drive.google.com/file/d/1yLMBg8WMRiSyQFf9pqSixRtd7GHOzw2Q/view" target="_blank" rel="noopener">Attendance policy</a>`;
+      ` · <a href="https://drive.google.com/file/d/1UX52SLPA2sJwRhzLc6g966FnDgxSGAnz/view" target="_blank" rel="noopener">Attendance policy</a>`;
 
     window.scrollTo(0, 0);
   }
