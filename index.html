@@ -698,9 +698,7 @@
     const pctRows = [
       { label: 'Conference only', num: confAttended, den: offeredToDate,
         sub: `${fmt(confAttended)} of ${fmt(offeredToDate)} h of conference attended` },
-      { label: 'Conference + async earned', num: credited, den: offeredToDate,
-        sub: `(${fmt(confAttended)} + ${fmt(asyncCredit)} async) ÷ ${fmt(offeredToDate)} h offered` },
-      { label: 'Conference + async, out of all possible async', num: credited, den: offeredToDate + maxAsync,
+      { label: 'Conference + async (out of all possible async)', num: credited, den: offeredToDate + maxAsync,
         sub: `(${fmt(confAttended)} + ${fmt(asyncCredit)}) ÷ (${fmt(offeredToDate)} + ${fmt(maxAsync)} possible async)` },
     ];
     document.getElementById('pct-rows').innerHTML = pctRows.map(r => {
