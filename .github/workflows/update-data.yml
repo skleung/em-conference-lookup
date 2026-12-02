@@ -4,6 +4,7 @@ name: Update attendance data
 # 1. Playwright scraper (default — no credentials needed)
 # 2. Smartsheet API (if SMARTSHEET_API_KEY + SMARTSHEET_SHEET_ID secrets are set)
 # 3. Committed XLSX at data/source.xlsx (manual fallback)
+# Parsing rules for all three live in scripts/sheet_model.py.
 
 on:
   schedule:
