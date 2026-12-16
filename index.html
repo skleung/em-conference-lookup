@@ -287,6 +287,11 @@
     }
     .leave-row input:focus { border-color: var(--primary); }
     .pct-row { margin-top: 12px; }
+    .breakdown { margin-top: 10px; font-size: .78rem; color: var(--muted); }
+    .breakdown summary { cursor: pointer; color: var(--primary); font-weight: 500; }
+    .breakdown ul { margin: 6px 0 0 18px; padding: 0; }
+    .breakdown li { margin: 2px 0; }
+    .req-line { font-size: .82rem; margin-top: 10px; }
     .pct-row:first-of-type { margin-top: 4px; }
     .pct-head { display: flex; justify-content: space-between; font-size: .82rem; margin-bottom: 4px; }
     .pct-head b { font-weight: 600; }
@@ -439,6 +444,12 @@
     </div>
     <p class="progress-note" id="prog-note"></p>
     <p class="adjusted-note" id="prog-adjusted" style="display:none"></p>
+    <p class="req-line" id="req-line"></p>
+    <details class="breakdown">
+      <summary>How is the allowance calculated?</summary>
+      <ul id="breakdown-list"></ul>
+      <p style="margin-top:6px">Async hours don't raise the allowance. They count toward the same yearly requirement as Wednesday conference hours, so each async hour makes up one missed conference hour (max 18 h per year).</p>
+    </details>
   </div>
 
   <!-- Attendance percentages -->
@@ -453,10 +464,10 @@
 
   <!-- Leave adjustment -->
   <div id="leave-section">
-    <button class="leave-toggle prominent" id="leave-toggle">Have an approved accommodation? Set a custom allowance &rsaquo;</button>
+    <button class="leave-toggle prominent" id="leave-toggle">On a leave of absence or accommodation? Enter your adjusted allowance &rsaquo;</button>
     <div class="leave-panel" id="leave-panel">
-      <h3>Approved accommodation</h3>
-      <p>Per the attendance policy, there is no attendance credit while on vacation or medical, parental, or bereavement leave, and leave does not change the allowance. If program leadership approved an individual accommodation with a different allowance, enter it here.</p>
+      <h3>Leave of absence or accommodation</h3>
+      <p>You don't get attendance credit during medical, parental, or bereavement leave, but your conference requirement is adjusted based on how long the leave lasts. Ask a Program Coordinator for your adjusted allowance and enter it here. You can do the same for any accommodation program leadership approved. Vacation is already built into the allowance.</p>
       <div class="leave-row">
         <input type="number" id="leave-input" step="0.5" min="0" />
         <button id="leave-save">Save</button>
@@ -642,7 +653,7 @@
       ? `${fmt(res.missedHours)} h missed − ${fmt(asyncCredit)} h async` : 'conference hours';
     document.getElementById('card-allowance').textContent = `${fmt(allowance)} h`;
     document.getElementById('card-allowance-sub').textContent =
-      customAllowance !== null ? `${res.pgyLevel} (accommodation)` : `${res.pgyLevel} max missed`;
+      customAllowance !== null ? `${res.pgyLevel} (adjusted)` : `${res.pgyLevel} max missed`;
     const leftEl = document.getElementById('card-left');
     leftEl.textContent = left >= 0 ? `${fmt(left)} h` : `−${fmt(-left)} h`;
     leftEl.className = 'card-value ' + (left < 0 ? 'red' : pctUsed >= 75 ? '' : 'green');
@@ -683,10 +694,34 @@
       noteEl.textContent = `${fmt(missed)} of ${fmt(allowance)} h allowance used (net of async). You can miss ${fmt(left)} more hour${left === 1 ? '' : 's'} this year` +
         (futureCount > 0 ? ` (${futureMaxHours.toFixed(1)} h of conference still scheduled).` : '.');
     }
+    // Allowance breakdown (Conference Attendance Policy, updated 12/15/2026)
+    const BREAKDOWN = {
+      PGY1: [['Vacation', 18], ['VMC Trauma', 4.5], ['KICU', 18], ['Flex hours', 13.5]],
+      PGY2: [['Vacation', 18], ['Away elective', 9], ['PICU', 18], ['SICU', 9], ['MICU', 18], ['Flex hours', 13.5]],
+      PGY3: [['Vacation', 18], ['Away elective', 18], ['CVICU', 9], ['Flex hours', 13.5]],
+      PGY4: [['Vacation', 18], ['Away elective', 18], ['Flex hours', 13.5]],
+    };
+    const items = BREAKDOWN[res.pgyLevel] || [];
+    document.getElementById('breakdown-list').innerHTML = items.map(([k, v]) => `<li>${k}: ${v} h</li>`).join('') +
+      (() => { const sum = items.reduce((t, [, v]) => t + v, 0);
+        return `<li><b>Total: ${fmt(sum)} h</b>${sum !== defaultAllowance ? `, rounded to ${fmt(defaultAllowance)} h` : ''}</li>`; })();
+
+    // Yearly requirement: total conference hours minus allowance, met with conference or async hours
+    const yearTotalHrs = DATA.totalPossibleHours || DATA.sessions.reduce((t, s) => t + (s.maxHours || 0), 0);
+    const required = yearTotalHrs - allowance;
+    const creditedSoFar = Math.max(0, (DATA.conferenceHoursOffered || 0) - res.missedHours) + asyncCredit;
+    const maxPossible = creditedSoFar + futureMaxHours + asyncRemaining;
+    const reqEl = document.getElementById('req-line');
+    if (required > 0) {
+      reqEl.innerHTML = `Yearly requirement: <b>${fmt(required)} h</b> of conference + async (${fmt(yearTotalHrs)} h offered − ${fmt(allowance)} h allowance). ` +
+        `You have <b>${fmt(creditedSoFar)} h</b> credited so far` +
+        (maxPossible < required ? `. <span style="color:var(--red)">Even attending everything left, you'd reach only ${fmt(maxPossible)} h.</span>` : '.');
+    }
+
     const adjEl = document.getElementById('prog-adjusted');
     if (customAllowance !== null) {
       adjEl.style.display = 'block';
-      adjEl.textContent = `Using approved accommodation of ${customAllowance} h (default for ${res.pgyLevel}: ${defaultAllowance} h).`;
+      adjEl.textContent = `Using your adjusted allowance of ${customAllowance} h (standard for ${res.pgyLevel}: ${defaultAllowance} h).`;
     } else {
       adjEl.style.display = 'none';
     }
